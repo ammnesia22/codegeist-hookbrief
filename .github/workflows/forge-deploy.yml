@@ -1,0 +1,48 @@
+name: Deploy HookBrief Studio to Forge production
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+      FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies and Forge CLI
+        run: |
+          npm install
+          npm install --global @forge/cli@16
+          forge settings set usage-analytics false
+      - name: Test
+        run: npm test
+      - name: Register app (first run only)
+        run: |
+          if grep -q "REPLACE-WITH-YOUR-APP-ID" manifest.yml; then
+            forge register hookbrief-studio --non-interactive --accept-terms
+          else
+            echo "App already registered, skipping register."
+          fi
+      - name: Lint
+        run: forge lint
+      - name: Deploy to production
+        run: forge deploy -e production --non-interactive
+      - name: Install on ammnesiaa.atlassian.net (Jira)
+        run: forge install -e production --site ammnesiaa.atlassian.net --product Jira --confirm-scopes --non-interactive
+      - name: Persist app ID in manifest
+        run: |
+          if ! git diff --quiet manifest.yml; then
+            git config user.name "ammnesia22"
+            git config user.email "ammnesia22@users.noreply.github.com"
+            git add manifest.yml
+            git commit -m "chore: register HookBrief Studio Forge app id"
+            git push
+          fi
