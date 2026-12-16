@@ -27,7 +27,45 @@ jobs:
       - name: Register app (first run only)
         run: |
           if grep -q "REPLACE-WITH-YOUR-APP-ID" manifest.yml; then
-            forge register hookbrief-studio --non-interactive --accept-terms
+            parse_space_id() {
+              node -e '
+                let data = "";
+                process.stdin.on("data", (chunk) => (data += chunk));
+                process.stdin.on("end", () => {
+                  const start = Math.min(...["{", "["].map((c) => {
+                    const i = data.indexOf(c);
+                    return i === -1 ? Infinity : i;
+                  }));
+                  const end = Math.max(data.lastIndexOf("}"), data.lastIndexOf("]"));
+                  if (!isFinite(start) || end < start) process.exit(0);
+                  let parsed;
+                  try { parsed = JSON.parse(data.slice(start, end + 1)); } catch { process.exit(0); }
+                  const found = [];
+                  const walk = (value) => {
+                    if (Array.isArray(value)) return value.forEach(walk);
+                    if (value && typeof value === "object") {
+                      if (typeof value.id === "string") found.push(value);
+                      Object.values(value).forEach(walk);
+                    }
+                  };
+                  walk(parsed);
+                  const wanted = process.argv[1];
+                  const match = wanted
+                    ? found.find((s) => typeof s.name === "string" && s.name.toLowerCase() === wanted.toLowerCase())
+                    : found[0];
+                  if (match) process.stdout.write(match.id);
+                });
+              ' "$1"
+            }
+            SPACE_ID="$(forge developer-spaces list --json --non-interactive | parse_space_id "AMMNESIA STUDIO")"
+            if [ -z "$SPACE_ID" ]; then
+              SPACE_ID="$(forge developer-spaces create "AMMNESIA STUDIO" --json --non-interactive | parse_space_id "")"
+            fi
+            if [ -z "$SPACE_ID" ]; then
+              echo "Could not determine Developer Space id." >&2
+              exit 1
+            fi
+            forge register hookbrief-studio --non-interactive --accept-terms --developer-space-id "$SPACE_ID"
           else
             echo "App already registered, skipping register."
           fi
